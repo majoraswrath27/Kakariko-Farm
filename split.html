@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Kakariko Farm: two players</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 16px/1.4 system-ui, -apple-system, sans-serif; color: #f4e4c0; }
+  #setup { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #1a120c; }
+  .card { width: min(30rem, 92vw); padding: 1.2rem 1.4rem; border: 4px solid #8a5a30; border-radius: 8px; background: #2a1a10; }
+  h2 { margin: 0 0 .6rem; color: #f8d070; text-align: center; font-size: 1.3rem; }
+  p { margin: .4rem 0; font-size: 14px; color: #e0d0b0; }
+  .row { display: flex; gap: .6rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+  .row b { width: 5.5rem; }
+  select, input { padding: .45rem; border-radius: 4px; border: 0; font: 15px system-ui, sans-serif; }
+  .lamp { width: .9rem; height: .9rem; border-radius: 50%; background: #4a3020; border: 2px solid #8a5a30; }
+  .lamp.on { background: #f8d070; }
+  button { padding: .65rem 1rem; border: 0; border-radius: 6px; background: #c8904e; color: #2a1a10; font: 700 16px system-ui, sans-serif; }
+  button.minor { background: #6a4a2a; color: #f4e4c0; font-weight: 400; }
+  .keys { font-size: 12px; color: #c8b090; }
+  #play { position: fixed; inset: 0; display: none; }
+  #play.on { display: flex; }
+  #play.side { flex-direction: row; }
+  #play.stack { flex-direction: column; }
+  #play iframe { flex: 1; border: 0; pointer-events: none; background: #000; }
+  #play .gap { background: #2a1a10; flex: 0 0 4px; }
+  #bar { position: fixed; top: .3rem; left: 50%; transform: translateX(-50%); z-index: 5; display: none; gap: .4rem; }
+  #bar.on { display: flex; }
+  #bar button { padding: .25rem .6rem; font-size: 12px; opacity: .8; }
+</style>
+</head>
+<body>
+<div id="setup">
+  <div class="card">
+    <h2>Two players on this device</h2>
+    <p>Player 1 plays their own farm (it saves as usual). Player 2 joins it as a hired hand; the farm keeps their progress for next time. Each half of the screen is one player.</p>
+    <div class="row"><b>Player 1</b><select id="dev1"></select><span class="lamp" id="lamp1"></span></div>
+    <div class="row"><b>Player 2</b><select id="dev2"></select><span class="lamp" id="lamp2"></span></div>
+    <div class="row"><b>P2's name</b><input id="name2" maxlength="6" placeholder="Up to 6 letters"></div>
+    <div class="row"><b>P2 is a</b><select id="girl2"><option value="0">Boy</option><option value="1">Girl</option></select></div>
+    <p class="keys">Keyboard: arrows move; X = A, Z = B, S = X, A = Y, C / V = L / R, Enter = Start, Right Shift = Select.<br>
+      Keyboard (second set): T F G H move; R = A, E = B, W = X, Q = Y, 1 / 2 = L / R, 4 = Start, 3 = Select.<br>
+      Press a button on each player's controller (or keys): their light comes on.</p>
+    <p class="keys" id="err"></p>
+    <div class="row"><button id="go">Start</button><button class="minor" id="back">Back to one player</button></div>
+  </div>
+</div>
+<div id="play"><iframe id="f1" title="Player 1"></iframe><div class="gap"></div><iframe id="f2" title="Player 2"></iframe></div>
+<div id="bar"><button id="stop">Stop split screen</button></div>
+<script>
+  // SNES buttons as the game takes them from the page: B Y Select Start Up Down Left Right A X L R
+  var B = 1, Y = 2, SEL = 4, ST = 8, UP = 16, DN = 32, LT = 64, RT = 128, A = 256, X = 512, L = 1024, R = 2048;
+  var KB = {
+    kb1: { ArrowUp: UP, ArrowDown: DN, ArrowLeft: LT, ArrowRight: RT, KeyX: A, KeyZ: B, KeyS: X, KeyA: Y, KeyC: L, KeyV: R, Enter: ST, ShiftRight: SEL },
+    kb2: { KeyT: UP, KeyG: DN, KeyF: LT, KeyH: RT, KeyR: A, KeyE: B, KeyW: X, KeyQ: Y, Digit1: L, Digit2: R, Digit4: ST, Digit3: SEL },
+  };
+  var held = {};
+  function kbBits(set) { var m = KB[set], b = 0; for (var k in m) if (held[k]) b |= m[k]; return b; }
+  function padBits(i) {  // a standard controller: bottom = B, right = A, left = Y, top = X (the game's own layout)
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [], g = pads[i];
+    if (!g) return 0;
+    var p = function (n) { return g.buttons[n] && g.buttons[n].pressed; }, b = 0;
+    if (p(0)) b |= B; if (p(1)) b |= A; if (p(2)) b |= Y; if (p(3)) b |= X;
+    if (p(4)) b |= L; if (p(5)) b |= R; if (p(8)) b |= SEL; if (p(9)) b |= ST;
+    if (p(12) || g.axes[1] < -0.5) b |= UP; if (p(13) || g.axes[1] > 0.5) b |= DN;
+    if (p(14) || g.axes[0] < -0.5) b |= LT; if (p(15) || g.axes[0] > 0.5) b |= RT;
+    return b;
+  }
+  function bitsFor(dev) { return dev.indexOf('kb') === 0 ? kbBits(dev) : padBits(+dev.slice(3)); }
+
+  function fillDevices() {
+    var pads = navigator.getGamepads ? Array.prototype.slice.call(navigator.getGamepads()).filter(Boolean) : [];
+    ['dev1', 'dev2'].forEach(function (id) {
+      var sel = document.getElementById(id), keep = sel.value;
+      sel.innerHTML = '';
+      var opts = [['kb1', 'Keyboard'], ['kb2', 'Keyboard (second set)']];
+      for (var i = 0; i < 4; i++) {
+        var g = navigator.getGamepads && navigator.getGamepads()[i];
+        if (g) opts.push(['pad' + i, 'Controller ' + (i + 1) + ': ' + g.id.replace(/\(.*\)/, '').trim().slice(0, 28)]);
+      }
+      opts.forEach(function (o) { var e = document.createElement('option'); e.value = o[0]; e.textContent = o[1]; sel.appendChild(e); });
+      var want = keep || localStorage.getItem('kakariko-farm-' + id);
+      if (!want || !opts.some(function (o) { return o[0] === want; }))
+        want = id === 'dev1' ? (pads.length ? 'pad' + pads[0].index : 'kb1') : (pads.length > 1 ? 'pad' + pads[1].index : pads.length ? 'kb1' : 'kb2');
+      sel.value = want;
+    });
+  }
+  window.addEventListener('gamepadconnected', fillDevices);
+  window.addEventListener('gamepaddisconnected', fillDevices);
+  fillDevices();
+  document.getElementById('name2').value = localStorage.getItem('kakariko-farm-guest-name') || '';
+
+  document.addEventListener('keydown', function (e) {
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT')) return;
+    held[e.code] = true;
+    if (playing) e.preventDefault();
+  });
+  document.addEventListener('keyup', function (e) { held[e.code] = false; });
+  window.addEventListener('blur', function () { held = {}; });
+
+  var playing = false, last = [0, 0];
+  setInterval(function () {  // each player's buttons: their light here, their half of the screen there
+    var d = [document.getElementById('dev1').value, document.getElementById('dev2').value];
+    for (var i = 0; i < 2; i++) {
+      var bits = bitsFor(d[i]);
+      document.getElementById('lamp' + (i + 1)).classList.toggle('on', bits !== 0);
+      if (!playing || bits === last[i]) continue;
+      var f = document.getElementById('f' + (i + 1)).contentWindow;
+      try { if (f && f.Module && f.Module._Farm_PadBits) { f.Module._Farm_PadBits(bits); last[i] = bits; } } catch (e) {}
+    }
+  }, 16);
+
+  function layout() {
+    var side = innerWidth >= innerHeight;
+    var p = document.getElementById('play');
+    p.classList.toggle('side', side), p.classList.toggle('stack', !side);
+  }
+  window.addEventListener('resize', layout);
+
+  document.getElementById('back').onclick = function () { location.href = 'index.html'; };
+  document.getElementById('stop').onclick = function () {
+    if (confirm('Stop split screen? Player 1\'s farm keeps everything up to its last save; Player 2\'s progress is kept by the farm.')) location.href = 'index.html';
+  };
+  document.getElementById('go').onclick = function () {
+    var d1 = document.getElementById('dev1').value, d2 = document.getElementById('dev2').value;
+    if (d1 === d2) { document.getElementById('err').textContent = 'Each player needs their own controller or keys.'; return; }
+    var name = document.getElementById('name2').value.replace(/[^A-Za-z0-9 ']/g, '').trim() || 'P2';
+    localStorage.setItem('kakariko-farm-dev1', d1), localStorage.setItem('kakariko-farm-dev2', d2);
+    localStorage.setItem('kakariko-farm-guest-name', name);
+    var ch = String(Math.floor(Math.random() * 1e9));
+    document.getElementById('f1').src = 'index.html?split=1&ch=' + ch;
+    document.getElementById('f2').src = 'index.html?split=2&ch=' + ch + '&name=' + encodeURIComponent(name.slice(0, 6)) + '&girl=' + document.getElementById('girl2').value;
+    document.getElementById('setup').style.display = 'none';
+    document.getElementById('play').classList.add('on');
+    document.getElementById('bar').classList.add('on');
+    layout();
+    playing = true;
+    if (document.activeElement) document.activeElement.blur();
+  };
+  // the setup with a controller: up/down between the fields, A on Start
+  (function () {
+    var prev = 0, order = ['dev1', 'dev2', 'name2', 'girl2', 'go'], cur = 4;
+    setInterval(function () {
+      if (playing) return;
+      var b = 0;
+      for (var i = 0; i < 4; i++) b |= padBits(i);
+      var press = b & ~prev;
+      prev = b;
+      if (press & (UP | DN)) {
+        cur = (cur + (press & DN ? 1 : order.length - 1)) % order.length;
+        document.getElementById(order[cur]).focus();
+      }
+      if (press & (LT | RT)) {
+        var el = document.getElementById(order[cur]);
+        if (el.tagName === 'SELECT') { el.selectedIndex = (el.selectedIndex + (press & RT ? 1 : el.options.length - 1)) % el.options.length; }
+      }
+      if (press & (A | B | ST) && order[cur] === 'go') document.getElementById('go').click();
+    }, 50);
+  })();
+</script>
+</body>
+</html>
