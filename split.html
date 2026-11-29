@@ -58,6 +58,7 @@
     <div class="row"><b>Player 2</b><select id="dev2"></select><span class="lamp" id="lamp2"></span></div>
     <div class="row"><b>P2's name</b><input id="name2" maxlength="6" placeholder="Up to 6 letters"></div>
     <div class="row"><b>P2 is a</b><select id="girl2"><option value="0">Boy</option><option value="1">Girl</option></select></div>
+    <div class="row"><b>P2 plays as</b><select id="guard2"><option value="0">Farmhand (the whole game)</option><option value="1">Bodyguard (simpler: protect P1)</option></select></div>
     <p class="keys">Keyboard: arrows move; X = A, Z = B, S = X, A = Y, C / V = L / R, Enter = Start, Right Shift = Select.<br>
       Keyboard (second set): T F G H move; R = A, E = B, W = X, Q = Y, 1 / 2 = L / R, 4 = Start, 3 = Select.<br>
       Press a button on each player's controller (or keys): their light comes on.</p>
@@ -149,7 +150,7 @@
     localStorage.setItem('kakariko-farm-guest-name', name);
     var ch = String(Math.floor(Math.random() * 1e9));
     document.getElementById('f1').src = 'index.html?split=1&ch=' + ch;
-    document.getElementById('f2').src = 'index.html?split=2&ch=' + ch + '&name=' + encodeURIComponent(name.slice(0, 6)) + '&girl=' + document.getElementById('girl2').value;
+    document.getElementById('f2').src = 'index.html?split=2&ch=' + ch + '&name=' + encodeURIComponent(name.slice(0, 6)) + '&girl=' + document.getElementById('girl2').value + '&guard=' + document.getElementById('guard2').value;
     document.getElementById('setup').style.display = 'none';
     document.getElementById('play').classList.add('on');
     document.getElementById('bar').classList.add('on');
@@ -159,7 +160,7 @@
   };
   // the setup with a controller: up/down between the fields, A on Start
   (function () {
-    var prev = 0, order = ['dev1', 'dev2', 'name2', 'girl2', 'go'], cur = 4;
+    var prev = 0, order = ['dev1', 'dev2', 'name2', 'girl2', 'guard2', 'go'], cur = 5;
     setInterval(function () {
       if (playing) return;
       var b = 0;
